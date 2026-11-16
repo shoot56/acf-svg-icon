@@ -383,6 +383,11 @@ if (!class_exists('swp_acf_field_svg_icon')) {
                 foreach ($field['choices'] as $k => $v) {
                     $pos = array_search((string) $k, array_map('strval', (array) $value), true);
                     $label = (is_array($v) && isset($v['title']) && is_scalar($v['title'])) ? (string) $v['title'] : '';
+
+                    // Sprites usually store only the symbol id. Select2 searches and announces that text.
+                    if ('' === $label && is_scalar($k) && '' !== (string) $k) {
+                        $label = (string) $k;
+                    }
                     $atts = array('value' => $k);
 
                     if (is_array($v)) {
@@ -465,7 +470,11 @@ if (!class_exists('swp_acf_field_svg_icon')) {
             wp_enqueue_style('select2', $select2_style, '', $select2_version);
 
             wp_enqueue_style('swp-acf-si', "{$url}assets/css/input{$min}.css", array('select2', 'acf-input'), $version);
-            wp_enqueue_script('swp-acf-si', "{$url}assets/js/input.js", array('select2', 'acf-input'), $version, true);
+
+            $script_path = $this->settings['path'] . 'assets/js/input.js';
+            $script_version = is_readable($script_path) ? $version . '.' . filemtime($script_path) : $version;
+
+            wp_enqueue_script('swp-acf-si', "{$url}assets/js/input.js", array('select2', 'acf-input'), $script_version, true);
         }
 
         /**

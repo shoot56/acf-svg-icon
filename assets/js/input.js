@@ -1,8 +1,8 @@
 (function ($) {
     /**
-     * Returns the Select2 version number which is used by ACF.
+     * Select2 major version bundled with the current ACF build.
      *
-     * @return int
+     * @return {number}
      */
     function get_acf_select2_version() {
         if (acf.isset(window, 'jQuery', 'fn', 'select2', 'amd')) {
@@ -13,98 +13,151 @@
             return 3;
         }
 
-        return false;
+        return 4;
     }
 
-    function initialize_field($el) {
-        var $el_select = $el.find('select');
-        var el_select_args = $el_select.data();
-        var escape_html = function (value) {
-            return String(value == null ? '' : value)
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#039;');
-        };
+    /**
+     * Escape text that is interpolated into the icon markup.
+     *
+     * @param {*} value
+     * @return {string}
+     */
+    function escape_html(value) {
+        return String(value == null ? '' : value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
 
-        var render_icon = function (id, text) {
-            var safe_id = escape_html(id);
-            var safe_text = escape_html(text);
-            var safe_url = escape_html(el_select_args.file_url || '');
-            var label = safe_text !== '' ? safe_text : safe_id;
-            var output = '';
+    /**
+     * Icon row used by both the closed selection and the dropdown.
+     *
+     * @param {string} fileUrl
+     * @param {string} id
+     * @param {string} text
+     * @return {string}
+     */
+    function render_icon(fileUrl, id, text) {
+        var safe_id = escape_html(id);
+        var safe_text = escape_html(text);
+        var safe_url = escape_html(fileUrl || '');
+        var label = safe_text !== '' ? safe_text : safe_id;
 
-            output += '<span class="select2-swp-acf-si">';
-            output += '<svg class="select2-swp-acf-si__icon" aria-hidden="true" role="img">';
-            output += '<use href="' + safe_url + '#' + safe_id + '" xlink:href="' + safe_url + '#' + safe_id + '"></use>';
-            output += '</svg>';
-            output += '<span class="select2-swp-acf-si__name">' + label + '</span>';
-            output += '</span>';
+        return '<span class="select2-swp-acf-si">' +
+            '<svg class="select2-swp-acf-si__icon" aria-hidden="true" role="img">' +
+            '<use href="' + safe_url + '#' + safe_id + '" xlink:href="' + safe_url + '#' + safe_id + '"></use>' +
+            '</svg>' +
+            '<span class="select2-swp-acf-si__name">' + label + '</span>' +
+            '</span>';
+    }
 
-            return output;
-        };
+    /**
+     * Legacy acf.get_fields({ type: 'svg_icon' }) builds `.acf-field-svg-icon`.
+     * ACF keeps the underscore in the wrapper class (`acf-field-svg_icon`), so that
+     * lookup never matches and Select2 stays uninitialized. Register the field type
+     * instead: ACF creates it from [data-type="svg_icon"] on ready, append, and block forms.
+     */
+    var SvgIconField = acf.Field.extend({
+        type: 'svg_icon',
+        select2: false,
+        wait: 'load',
+        events: {
+            removeField: 'onRemove',
+            duplicateField: 'onDuplicate'
+        },
 
-        acf.add_filter('select2_args', function (select2_args, $select, args, $field) {
-            if ($el_select.is($select)) {
-                // Determine Select2 version
-                var select2_version = acf.select2.version || get_acf_select2_version();
+        $input: function () {
+            return this.$('select');
+        },
 
-                if (select2_version == 4) {
-                    // Customize templateResult and templateSelection for Select2 v4
-                    select2_args.templateResult = function (state) {
-                        return $(render_icon(state.id, state.text)); // Return jQuery-wrapped HTML element
-                    };
-                    select2_args.templateSelection = function (state) {
-                        return $(render_icon(state.id, state.text)); // Return jQuery-wrapped HTML element
-                    };
-                } else {
-                    // Customize formatResult and formatSelection for Select2 v3
-                    select2_args.formatResult = function (result, container, query, escapeMarkup) {
-                        return render_icon(result.id, result.text); // Return HTML directly
-                    };
-                    select2_args.formatSelection = function (object, $container) {
-                        return render_icon(object.id, object.text); // Return HTML directly
-                    };
-                }
+        initialize: function () {
+            var $select = this.$input();
 
-                // Icon markup is escaped in render_icon(). Select2 must not escape the tags a second time.
-                select2_args.escapeMarkup = function (markup) {
-                    return markup;
-                };
+            if (!$select.length || $select.hasClass('select2-hidden-accessible')) {
+                return;
             }
 
-            return select2_args;
-        });
+            this.inherit($select);
 
-        if (el_select_args) {
-            acf.select2.init(
-                $el_select,
-                el_select_args,
-                $el
-            );
-        }
-    }
+            if (!this.get('ui')) {
+                return;
+            }
 
-    if (typeof acf.add_action !== 'undefined') {
-        /**
-         * ready append (ACF5)
-         *
-         * These are 2 events which are fired during the page load
-         * ready = on page load similar to $(document).ready()
-         * append = on new DOM elements appended via repeater field
-         *
-         * @type    event
-         * @date    20/07/13
-         *
-         * @param   $el (jQuery selection) the jQuery element which contains the ACF fields
-         * @return  n/a
-         */
-        acf.add_action('ready append', function ($el) {
-            // search $el for fields of type 'svg_icon'
-            acf.get_fields({type: 'svg_icon'}, $el).each(function () {
-                initialize_field($(this));
+            this.select2 = acf.newSelect2($select, {
+                field: this,
+                ajax: this.get('ajax'),
+                multiple: this.get('multiple'),
+                placeholder: this.get('placeholder'),
+                allowNull: this.get('allow_null')
             });
-        });
-    }
+        },
+
+        onRemove: function () {
+            if (this.select2) {
+                this.select2.destroy();
+            }
+        },
+
+        onDuplicate: function (event, $el, $duplicate) {
+            if (!this.select2 || !$duplicate) {
+                return;
+            }
+
+            $duplicate.find('.select2-container').remove();
+            $duplicate.find('select').removeClass('select2-hidden-accessible');
+        }
+    });
+
+    acf.registerFieldType(SvgIconField);
+
+    acf.addFilter('select2_args', function (select2_args, $select, args, field) {
+        if (!field || typeof field.get !== 'function' || field.get('type') !== 'svg_icon') {
+            return select2_args;
+        }
+
+        var fileUrl = $select.data('file_url') || '';
+        var select2_version = get_acf_select2_version();
+
+        if (select2_version === 4) {
+            // Return DOM nodes so Select2 does not run the markup through escapeMarkup.
+            select2_args.templateResult = function (state) {
+                if (!state.id) {
+                    return $('<span class="select2-swp-acf-si__name"></span>').text(state.text || '');
+                }
+
+                return $(render_icon(fileUrl, state.id, state.text));
+            };
+            select2_args.templateSelection = function (state) {
+                if (!state.id) {
+                    return $('<span class="select2-swp-acf-si__name"></span>').text(state.text || '');
+                }
+
+                return $(render_icon(fileUrl, state.id, state.text));
+            };
+        } else {
+            select2_args.formatResult = function (result) {
+                if (!result.id) {
+                    return escape_html(result.text);
+                }
+
+                return render_icon(fileUrl, result.id, result.text);
+            };
+            select2_args.formatSelection = function (object) {
+                if (!object.id) {
+                    return escape_html(object.text);
+                }
+
+                return render_icon(fileUrl, object.id, object.text);
+            };
+
+            // Select2 v3 string templates are escaped again unless this returns the markup unchanged.
+            select2_args.escapeMarkup = function (markup) {
+                return markup;
+            };
+        }
+
+        return select2_args;
+    });
 })(jQuery);
