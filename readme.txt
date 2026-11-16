@@ -2,8 +2,9 @@
 Contributors: Xavier Zalawa
 Tags: acf, field, svg, symbol, icon
 Requires at least: 3.6.0
-Tested up to: 4.9.0
-Stable tag: trunk
+Tested up to: 7.0
+Requires PHP: 8.0
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -26,6 +27,12 @@ This ACF field type is compatible with:
 4. Read the description above for usage instructions
 
 == Changelog ==
+
+= 1.2.0 =
+* Require PHP 8.0.
+* Escape icon markup in acf_sprite_svg() and in the admin picker.
+* Read SVG sprites only from the active theme, with a parent-theme fallback.
+* Avoid PHP 8.2 dynamic property and filemtime warnings.
 
 = 1.0.1 =
 * Add compatibility for ACF Pro 5.7.x

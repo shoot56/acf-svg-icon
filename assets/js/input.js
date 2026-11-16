@@ -19,13 +19,27 @@
     function initialize_field($el) {
         var $el_select = $el.find('select');
         var el_select_args = $el_select.data();
+        var escape_html = function (value) {
+            return String(value == null ? '' : value)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        };
+
         var render_icon = function (id, text) {
+            var safe_id = escape_html(id);
+            var safe_text = escape_html(text);
+            var safe_url = escape_html(el_select_args.file_url || '');
+            var label = safe_text !== '' ? safe_text : safe_id;
             var output = '';
-            output += '<span class="select2-swp-acf-si" >';
+
+            output += '<span class="select2-swp-acf-si">';
             output += '<svg class="select2-swp-acf-si__icon" aria-hidden="true" role="img">';
-            output += '<use xlink:href="' + el_select_args.file_url + '#' + id + '"></use>';
+            output += '<use href="' + safe_url + '#' + safe_id + '" xlink:href="' + safe_url + '#' + safe_id + '"></use>';
             output += '</svg>';
-            output += text != '' ? '<span class="select2-swp-acf-si__name">' + text + '</span>' : '<span>' + id + '</span>';
+            output += '<span class="select2-swp-acf-si__name">' + label + '</span>';
             output += '</span>';
 
             return output;
@@ -54,9 +68,9 @@
                     };
                 }
 
-                // Configure escapeMarkup to allow HTML
+                // Icon markup is escaped in render_icon(). Select2 must not escape the tags a second time.
                 select2_args.escapeMarkup = function (markup) {
-                    return markup; // Do not escape HTML
+                    return markup;
                 };
             }
 

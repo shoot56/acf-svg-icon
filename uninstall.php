@@ -1,10 +1,21 @@
 <?php
-// If this file is called directly, abort.
-if ( ! defined( 'WPINC' ) ) {
-    die( 'Something went wrong.' );
+/**
+ * Remove plugin transients when the plugin is deleted.
+ *
+ * @package ACF_SVG_Icon
+ */
+
+if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
+    exit;
 }
 
-// Deletes plugin's transients.
 global $wpdb;
 
-$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE ('%_swp_acf_svg_icon_%')" );
+$like = '%' . $wpdb->esc_like( '_swp_acf_svg_icon_' ) . '%';
+
+$wpdb->query(
+    $wpdb->prepare(
+        "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s",
+        $like
+    )
+);

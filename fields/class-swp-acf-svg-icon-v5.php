@@ -9,6 +9,13 @@ if (!class_exists('swp_acf_field_svg_icon')) {
     class swp_acf_field_svg_icon extends acf_field
     {
         /**
+         * Plugin URL, path, and version passed from the bootstrap class.
+         *
+         * @var array
+         */
+        public $settings = array();
+
+        /**
          * __construct
          *
          * This function will setup the field type data
@@ -36,7 +43,7 @@ if (!class_exists('swp_acf_field_svg_icon')) {
                 'placeholder' => '',
                 'return_format' => 'value',
                 'default_path' => 'images',
-                'svg_files' => $this->theme_path() . '/images/icons.svg',
+                'svg_files' => 'images/icons.svg',
 
 
             );
@@ -169,7 +176,7 @@ if (!class_exists('swp_acf_field_svg_icon')) {
                     $value[$i] = isset($field['choices'][$v]) ? $field['choices'][$v] : array();
 
                     if (!empty($value[$i])) {
-                        $value[$i]['_file_url'] = $this->theme_uri() . $field['file']['path'];
+                        $value[$i]['_file_url'] = $this->sprite_file_uri($field);
                     }
                 }
             } else {
@@ -178,7 +185,7 @@ if (!class_exists('swp_acf_field_svg_icon')) {
                 }
 
                 if (!empty($value)) {
-                    $value['_file_url'] = $this->theme_uri() . $field['file']['path'];
+                    $value['_file_url'] = $this->sprite_file_uri($field);
                 }
             }
 
@@ -207,8 +214,14 @@ if (!class_exists('swp_acf_field_svg_icon')) {
             }
 
             if (is_array($value)) {
-                // save value as strings, so we can clearly search for them in SQL LIKE statements
-                $value = array_map('strval', $value);
+                $value = array_map(
+                    static function ($item) {
+                        return sanitize_text_field((string) $item);
+                    },
+                    $value
+                );
+            } elseif (is_scalar($value)) {
+                $value = sanitize_text_field((string) $value);
             }
 
             return $value;
@@ -305,7 +318,13 @@ if (!class_exists('swp_acf_field_svg_icon')) {
                     'value' => $v
                 ));
 
-                echo '<div class="acf-error-message -empty-choices"><div>' . __('You must choose an SVG sprite via the hook <pre><code>acf/fields/svg_icon/file_path</code></pre> to use this field correctly.', 'swp-acf-si') . '</div></div>';
+                echo '<div class="acf-error-message -empty-choices"><div>' . wp_kses(
+                    __('You must choose an SVG sprite via the hook <pre><code>acf/fields/svg_icon/file_path</code></pre> to use this field correctly.', 'swp-acf-si'),
+                    array(
+                        'pre' => array(),
+                        'code' => array(),
+                    )
+                ) . '</div></div>';
 
                 return;
             }
@@ -316,12 +335,14 @@ if (!class_exists('swp_acf_field_svg_icon')) {
                 $field['choices'] = $prepend + $field['choices'];
             }
 
-            $sufix = '?ver=' . filemtime($this->theme_path() . $field['file']['path']);
+            $sprite_path = isset($field['file']['path']) ? swp_acf_svg_icon_resolve_file($field['file']['path']) : '';
+            $sprite_uri = $this->sprite_file_uri($field);
+            $sprite_version = ('' !== $sprite_path && is_readable($sprite_path)) ? (string) filemtime($sprite_path) : SWP_ACF_SVG_ICON_VERSION;
             $atts = array(
                 'id' => $field['id'],
                 'class' => $field['class'],
                 'name' => $field['name'],
-                'data-file_url' => $this->theme_uri() . $field['file']['path'] . $sufix,
+                'data-file_url' => '' !== $sprite_uri ? $sprite_uri . '?ver=' . rawurlencode($sprite_version) : '',
                 'data-ui' => $field['ui'],
                 'data-ajax' => $field['ajax'],
                 'data-multiple' => $field['multiple'],
@@ -360,17 +381,23 @@ if (!class_exists('swp_acf_field_svg_icon')) {
             echo '<select ' . acf_esc_attr($atts) . '>';
             if (!empty($field['choices'])) {
                 foreach ($field['choices'] as $k => $v) {
-                    $pos = array_search(esc_attr($k), $value);
-                    $label = isset($v['title']) ? $v['title'] : '';
+                    $pos = array_search((string) $k, array_map('strval', (array) $value), true);
+                    $label = (is_array($v) && isset($v['title']) && is_scalar($v['title'])) ? (string) $v['title'] : '';
                     $atts = array('value' => $k);
 
-                    if (!empty($v)) {
+                    if (is_array($v)) {
                         foreach ($v as $dk => $dv) {
-                            if ($dk == 'title') {
+                            if ('title' === $dk || !is_scalar($dv)) {
                                 continue;
                             }
 
-                            $atts['data-' . $dk] = $dv;
+                            $dk = sanitize_key((string) $dk);
+
+                            if ('' === $dk) {
+                                continue;
+                            }
+
+                            $atts['data-' . $dk] = (string) $dv;
                         }
                     }
 
@@ -379,7 +406,7 @@ if (!class_exists('swp_acf_field_svg_icon')) {
                         $atts['data-i'] = $pos;
                     }
 
-                    echo '<option ' . acf_esc_attr($atts) . '>' . $label . '</option>';
+                    echo '<option ' . acf_esc_attr($atts) . '>' . esc_html($label) . '</option>';
                 }
             }
             echo '</select>';
@@ -455,15 +482,16 @@ if (!class_exists('swp_acf_field_svg_icon')) {
          */
         public function parse_svg_sprite($file_path = '')
         {
+            $file_path = swp_acf_svg_icon_resolve_file($file_path);
 
+            if ('' === $file_path || !is_readable($file_path)) {
+                return array();
+            }
 
-            $file_path = $this->theme_path() . $file_path;
+            $content = file_get_contents($file_path);
 
-            if (file_exists($file_path)) {
-                // Get SVG sprite content
-                $content = file_get_contents($file_path);
-            } else {
-                return [];
+            if (!is_string($content)) {
+                return array();
             }
 
 
@@ -476,6 +504,10 @@ if (!class_exists('swp_acf_field_svg_icon')) {
             $symbols = array();
             preg_match_all('/id="(\S+)"/', $content, $matches);
             foreach ($matches[1] as $match) {
+                if (preg_match('/[<>"\'&]/', $match)) {
+                    continue;
+                }
+
                 $symbols[$match] = array('ID' => $match);
             }
 
@@ -516,53 +548,57 @@ if (!class_exists('swp_acf_field_svg_icon')) {
         function svg_files_as_choices($field)
         {
 
-            $svg_files = [];
-            $dir = $this->theme_path() . '/' . $field["default_path"] ?? '/images/';
-            if (is_dir($dir)) {
+            $svg_files = array();
+            $relative_dir = isset($field['default_path']) && is_string($field['default_path']) && '' !== $field['default_path']
+                ? $field['default_path']
+                : 'images';
+            $relative_dir = swp_acf_svg_icon_normalize_relative($relative_dir);
+
+            if ('' === $relative_dir) {
+                return $svg_files;
+            }
+
+            foreach (swp_acf_svg_icon_locate_directories($relative_dir) as $dir) {
                 $files = scandir($dir);
 
+                if (!is_array($files)) {
+                    continue;
+                }
+
                 foreach ($files as $file) {
-                    if (pathinfo($file, PATHINFO_EXTENSION) === 'svg') {
-                        $svg_files[ $field["default_path"] . '/' . $file] = str_replace('.svg', '', $file);
+                    if ('svg' !== strtolower((string) pathinfo($file, PATHINFO_EXTENSION))) {
+                        continue;
                     }
+
+                    $choice = $relative_dir . '/' . $file;
+
+                    if (isset($svg_files[$choice])) {
+                        continue;
+                    }
+
+                    $svg_files[$choice] = str_replace('.svg', '', $file);
                 }
             }
+
             return $svg_files;
         }
 
         /**
-         * theme_path()
+         * Public URL of the field sprite, when it stays inside the theme.
          *
-         * Determines the file path of the current theme.
-         *
-         * If a child theme is active, it returns the stylesheet directory of the child theme.
-         * Otherwise, it returns the file path of the parent theme.
-         *
-         * @return string Path of the active theme directory.
+         * @param array $field Field settings.
+         * @return string
          */
-        private function theme_path(): string
+        private function sprite_file_uri($field)
         {
-            return is_child_theme()
-                ? get_stylesheet_directory() . '/'
-                : get_theme_file_path() . '/';
-        }
+            if (!isset($field['file']['path']) || !is_string($field['file']['path'])) {
+                return '';
+            }
 
-        /**
-         * theme_uri()
-         *
-         * Retrieves the URI of the current theme. If the current theme is a child theme,
-         * it returns the stylesheet directory URI. Otherwise, it returns the theme file URI.
-         *
-         * @return string The URI of the current theme.
-         */
-        private function theme_uri(): string
-        {
-            return is_child_theme()
-                ? get_stylesheet_directory_uri() . '/'
-                : get_theme_file_uri() . '/';
+            return swp_acf_svg_icon_file_uri($field['file']['path']);
         }
 
     }
 
-    new swp_acf_field_svg_icon($this->settings);
+    acf_register_field_type( new swp_acf_field_svg_icon( $this->settings ) );
 }
